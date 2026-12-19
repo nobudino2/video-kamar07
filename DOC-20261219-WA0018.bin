@@ -1,0 +1,773 @@
+import React from "react";
+import {
+  AbsoluteFill,
+  Easing,
+  interpolate,
+  spring,
+  useCurrentFrame,
+  useVideoConfig,
+} from "remotion";
+// Opsional (suara): import { Audio, staticFile } from "remotion";
+
+type BabakData = {
+  awalFrame: number;
+  akhirFrame: number;
+  judulBabak: string;
+  pembicara: "Reno" | "Pak Danu";
+  teks: string;
+  kataSorot: string;
+};
+
+const DIALOG_TIMELINE: BabakData[] = [
+  {
+    awalFrame: 0,
+    akhirFrame: 600, // 0 - 20 detik
+    judulBabak: "BABAK 1 • SORE DI LORONG ASRAMA",
+    pembicara: "Reno",
+    teks: "Pak, kenapa pintu Kamar 07 selalu dikunci ganda padahal kosong?",
+    kataSorot: "dikunci ganda",
+  },
+  {
+    awalFrame: 600,
+    akhirFrame: 1200, // 20 - 40 detik
+    judulBabak: "BABAK 2 • SUARA DETAK DARI DALAM",
+    pembicara: "Pak Danu",
+    teks: "Dengar... ada suara detak teratur di balik pintu ini sejak lama.",
+    kataSorot: "detak teratur",
+  },
+  {
+    awalFrame: 1200,
+    akhirFrame: 1800, // 40 - 60 detik
+    judulBabak: "BABAK 3 • PINTU TERBUKA SEDIKIT",
+    pembicara: "Reno",
+    teks: "Lho, isinya radio tua... tapi kenapa lampu hijau ini baru nyala?",
+    kataSorot: "lampu hijau",
+  },
+];
+
+const CLAMP = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
+
+function renderSubtitleDenganSorot(teks: string, kataSorot: string) {
+  const indeks = teks.toLowerCase().indexOf(kataSorot.toLowerCase());
+  if (indeks === -1) return teks;
+  const sebelum = teks.slice(0, indeks);
+  const cocok = teks.slice(indeks, indeks + kataSorot.length);
+  const sesudah = teks.slice(indeks + kataSorot.length);
+  return (
+    <>
+      {sebelum}
+      <span
+        style={{
+          backgroundColor: "#22c55e",
+          color: "#052e16",
+          padding: "4px 14px",
+          borderRadius: 10,
+          fontWeight: 800,
+        }}
+      >
+        {cocok}
+      </span>
+      {sesudah}
+    </>
+  );
+}
+
+/* ===== Komponen latar lorong (Prompt 1) ===== */
+const Lorong: React.FC<{ frame: number }> = ({ frame }) => {
+  // Parallax: jendela, matahari, dan bukit bergeser dengan kecepatan berbeda
+  const geserJendela = interpolate(frame, [0, 1800], [-40, 40], CLAMP);
+  const geserMatahari = geserJendela * 0.3;
+  const geserBukitJauh = geserJendela * 0.4;
+  const geserBukitDekat = geserJendela * 0.8;
+
+  // Matahari sore turun pelan, langit makin jingga
+  const matahariY = interpolate(frame, [0, 1800], [340, 400], CLAMP);
+  const jinggaSore = interpolate(frame, [0, 1800], [0, 0.4], CLAMP);
+
+  // Flicker lampu lorong (deterministik, tanpa Math.random)
+  const kedip = Math.sin(frame * 0.37) * Math.sin(frame * 0.113);
+  const redup = kedip > 0.8 ? 0.35 : 0;
+  const cahayaLampu = 0.28 * (1 - redup);
+
+  return (
+    <g>
+      <defs>
+        <clipPath id="klipJendela">
+          <rect x="340" y="220" width="400" height="320" rx="16" />
+        </clipPath>
+      </defs>
+
+      {/* Dinding & lantai kayu */}
+      <rect x="0" y="0" width="1080" height="1450" fill="#273043" />
+      <rect x="0" y="1450" width="1080" height="470" fill="#4b352a" />
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <line
+          key={i}
+          x1="0"
+          x2="1080"
+          y1={1450 + i * 80}
+          y2={1450 + i * 80}
+          stroke="#3a281f"
+          strokeWidth="4"
+        />
+      ))}
+      {/* Garis sambungan papan (vertikal, selang-seling) */}
+      {Array.from({ length: 12 }, (_, i) => (
+        <line
+          key={`papan-${i}`}
+          x1={i * 100 + (i % 2) * 50}
+          x2={i * 100 + (i % 2) * 50}
+          y1={1450 + (i % 2) * 80}
+          y2={1450 + (i % 2) * 80 + 80}
+          stroke="#3a281f"
+          strokeWidth="3"
+        />
+      ))}
+
+      {/* Isi jendela (dipotong agar tidak keluar bingkai) */}
+      <g clipPath="url(#klipJendela)">
+        <rect x="340" y="220" width="400" height="320" fill="#38bdf8" />
+        <rect x="340" y="220" width="400" height="320" fill="#f97316" opacity={jinggaSore} />
+        <circle
+          cx={520 + geserMatahari}
+          cy={matahariY}
+          r="46"
+          fill="#fde047"
+          opacity="0.9"
+        />
+        <path
+          d="M300 450 Q480 400 640 440 Q720 420 780 450 L780 560 L300 560 Z"
+          fill="#24463a"
+          transform={`translate(${geserBukitJauh}, 0)`}
+        />
+        <path
+          d="M300 470 Q540 410 780 475 L780 560 L300 560 Z"
+          fill="#1e3a2f"
+          transform={`translate(${geserBukitDekat}, 0)`}
+        />
+      </g>
+      {/* Bingkai & kisi jendela */}
+      <rect
+        x="332"
+        y="212"
+        width="416"
+        height="336"
+        rx="18"
+        fill="none"
+        stroke="#cbd5e1"
+        strokeWidth="14"
+      />
+      <line x1="540" y1="220" x2="540" y2="540" stroke="#cbd5e1" strokeWidth="6" />
+      <line x1="340" y1="380" x2="740" y2="380" stroke="#cbd5e1" strokeWidth="6" />
+
+      {/* Lampu dinding kiri & kanan */}
+      {[150, 930].map((x) => (
+        <g key={`lampu-${x}`}>
+          <circle cx={x} cy="430" r="150" fill="#fde68a" opacity={cahayaLampu * 0.5} />
+          <circle cx={x} cy="430" r="70" fill="#fde68a" opacity={cahayaLampu} />
+          <rect x={x - 14} y="410" width="28" height="44" rx="8" fill="#fef3c7" />
+          <rect x={x - 22} y="454" width="44" height="10" rx="4" fill="#475569" />
+        </g>
+      ))}
+
+      {/* Peredup saat lampu berkedip */}
+      <rect x="0" y="0" width="1080" height="1450" fill="#000" opacity={redup * 0.25} />
+    </g>
+  );
+};
+
+/* ===== Komponen pintu Kamar 07 (Prompt 2) ===== */
+// bukaPintu: 0 = tertutup, 1 = terbuka sedikit (berengsel di kiri).
+// children = isi ruangan di balik pintu (mis. radio tua), digambar di bawah daun pintu.
+const PintuKamar07: React.FC<{
+  bukaPintu: number;
+  children?: React.ReactNode;
+}> = ({ bukaPintu, children }) => {
+  const skalaPintu = 1 - 0.42 * bukaPintu; // scaleX sampai 0.58
+  const bayanganDaun = bukaPintu * 0.3; // daun makin gelap saat terbuka
+
+  return (
+    <g>
+      {/* Kusen pintu */}
+      <rect x="374" y="624" width="332" height="838" rx="14" fill="#3a2a20" />
+
+      {/* Ruang gelap di balik pintu */}
+      <rect x="390" y="640" width="300" height="810" rx="10" fill="#05070d" />
+
+      {/* Isi ruangan (radio tua, dll.) */}
+      {children}
+
+      {/* Daun pintu (berengsel di kiri) */}
+      <g transform={`translate(390,0) scale(${skalaPintu},1) translate(-390,0)`}>
+        <rect x="390" y="640" width="300" height="810" rx="10" fill="#5c3d2e" />
+        {/* Panel atas & bawah */}
+        <rect x="425" y="685" width="230" height="320" rx="6" fill="#462d21" />
+        <rect x="425" y="1040" width="230" height="350" rx="6" fill="#462d21" />
+        <rect x="425" y="685" width="230" height="320" rx="6" fill="none" stroke="#6b4836" strokeWidth="3" />
+        <rect x="425" y="1040" width="230" height="350" rx="6" fill="none" stroke="#6b4836" strokeWidth="3" />
+        {/* Engsel */}
+        <rect x="386" y="720" width="16" height="64" rx="4" fill="#94a3b8" />
+        <rect x="386" y="1280" width="16" height="64" rx="4" fill="#94a3b8" />
+        {/* Gagang kuningan */}
+        <circle cx="645" cy="1050" r="14" fill="#eab308" />
+        <circle cx="641" cy="1046" r="4" fill="#fde68a" />
+        {/* Dua gerendel logam (tanda dikunci ganda) */}
+        <rect x="620" y="960" width="50" height="12" rx="4" fill="#94a3b8" />
+        <rect x="620" y="1110" width="50" height="12" rx="4" fill="#94a3b8" />
+        <circle cx="628" cy="966" r="2.5" fill="#475569" />
+        <circle cx="628" cy="1116" r="2.5" fill="#475569" />
+        {/* Bayangan saat pintu terbuka */}
+        <rect x="390" y="640" width="300" height="810" rx="10" fill="#000" opacity={bayanganDaun} />
+      </g>
+
+      {/* Plat nomor 07 */}
+      <rect x="485" y="575" width="110" height="46" rx="8" fill="#0f172a" />
+      <text
+        x="540"
+        y="607"
+        textAnchor="middle"
+        fill="#f8fafc"
+        fontSize="28"
+        fontWeight="bold"
+      >
+        07
+      </text>
+    </g>
+  );
+};
+
+/* ===== Komponen karakter Reno (Prompt 3) ===== */
+// bicara: true saat Reno sedang berbicara. frame: nomor frame global dari useCurrentFrame().
+const Reno: React.FC<{ bicara: boolean; frame: number }> = ({ bicara, frame }) => {
+  // Kedip: tiap 110 frame, mata tertutup selama 4 frame
+  const mataTertutup = frame % 110 < 4;
+
+  // Mulut membuka-menutup mengikuti sinus saat bicara, hampir menutup saat diam
+  const bukaMulut = bicara ? Math.abs(Math.sin(frame * 0.28)) * 12 + 3 : 4;
+
+  // Gerak napas halus (badan naik-turun)
+  const napas = Math.sin(frame * 0.06) * 4;
+
+  return (
+    <g transform={`translate(210, ${960 + napas})`}>
+      {/* Badan (baju biru) */}
+      <rect x="-55" y="130" width="110" height="220" rx="28" fill="#2563eb" />
+      {/* Kaki garis tebal */}
+      <line x1="-22" y1="350" x2="-22" y2="490" stroke="#0f172a" strokeWidth="14" strokeLinecap="round" />
+      <line x1="22" y1="350" x2="22" y2="490" stroke="#0f172a" strokeWidth="14" strokeLinecap="round" />
+      {/* Kepala bulat */}
+      <circle cx="0" cy="55" r="72" fill="#fde68a" stroke="#0f172a" strokeWidth="6" />
+      {/* Rambut hitam */}
+      <path d="M-72 45 Q0 -35 72 45 Q55 -15 0 -18 Q-55 -15 -72 45 Z" fill="#1e293b" />
+      {/* Mata (kedip) */}
+      {mataTertutup ? (
+        <>
+          <line x1="-34" y1="52" x2="-14" y2="52" stroke="#0f172a" strokeWidth="5" />
+          <line x1="14" y1="52" x2="34" y2="52" stroke="#0f172a" strokeWidth="5" />
+        </>
+      ) : (
+        <>
+          <circle cx="-24" cy="52" r="7" fill="#0f172a" />
+          <circle cx="24" cy="52" r="7" fill="#0f172a" />
+        </>
+      )}
+      {/* Mulut */}
+      <ellipse cx="0" cy="92" rx="14" ry={bukaMulut} fill="#991b1b" />
+    </g>
+  );
+};
+
+/* ===== Komponen karakter Pak Danu (Prompt 4) ===== */
+// bicara: true hanya saat Pak Danu pembicara aktif. frame: nomor frame global.
+const PakDanu: React.FC<{ bicara: boolean; frame: number }> = ({ bicara, frame }) => {
+  // Kedip: tiap 110 frame (digeser 55 frame agar tidak serempak dengan Reno)
+  const mataTertutup = (frame + 55) % 110 < 4;
+
+  // Mulut bergerak hanya saat bicara; saat diam tertutup rapat (serius)
+  const bukaMulut = bicara ? Math.abs(Math.sin(frame * 0.25)) * 12 + 3 : 3;
+
+  // Napas berlawanan fase dengan Reno (tanda minus)
+  const napas = -Math.sin(frame * 0.06) * 4;
+
+  return (
+    <g transform={`translate(870, ${940 + napas})`}>
+      {/* Badan (baju abu) - lebih besar dari Reno */}
+      <rect x="-60" y="140" width="120" height="230" rx="28" fill="#475569" />
+      {/* Kaki garis tebal */}
+      <line x1="-24" y1="370" x2="-24" y2="510" stroke="#0f172a" strokeWidth="14" strokeLinecap="round" />
+      <line x1="24" y1="370" x2="24" y2="510" stroke="#0f172a" strokeWidth="14" strokeLinecap="round" />
+      {/* Kepala bulat */}
+      <circle cx="0" cy="60" r="74" fill="#fde68a" stroke="#0f172a" strokeWidth="6" />
+      {/* Topi gelap: kubah + pinggiran */}
+      <path d="M-62 2 Q0 -72 62 2 Z" fill="#1e293b" />
+      <rect x="-72" y="-4" width="144" height="12" rx="6" fill="#0f172a" />
+      {/* Alis tebal miring ke tengah (ekspresi serius) */}
+      <line x1="-42" y1="36" x2="-12" y2="44" stroke="#0f172a" strokeWidth="7" strokeLinecap="round" />
+      <line x1="42" y1="36" x2="12" y2="44" stroke="#0f172a" strokeWidth="7" strokeLinecap="round" />
+      {/* Mata (kedip) */}
+      {mataTertutup ? (
+        <>
+          <line x1="-34" y1="58" x2="-14" y2="58" stroke="#0f172a" strokeWidth="5" />
+          <line x1="14" y1="58" x2="34" y2="58" stroke="#0f172a" strokeWidth="5" />
+        </>
+      ) : (
+        <>
+          <circle cx="-24" cy="58" r="7" fill="#0f172a" />
+          <circle cx="24" cy="58" r="7" fill="#0f172a" />
+        </>
+      )}
+      {/* Mulut */}
+      <ellipse cx="0" cy="100" rx="15" ry={bukaMulut} fill="#991b1b" />
+    </g>
+  );
+};
+
+/* ===== Komponen subtitle (Prompt 5) ===== */
+// babak: data babak aktif. lokalFrame: frame sejak awal babak (0 - 599).
+const Subtitle: React.FC<{ babak: BabakData; lokalFrame: number }> = ({
+  babak,
+  lokalFrame,
+}) => {
+  const { fps } = useVideoConfig();
+
+  // Masuk dengan spring (damping 18, stiffness 140)
+  const masuk = spring({
+    frame: lokalFrame,
+    fps,
+    config: { damping: 18, stiffness: 140 },
+  });
+
+  // Fade-out di 32 frame terakhir tiap babak
+  const durasiBabak = babak.akhirFrame - babak.awalFrame;
+  const keluar = interpolate(lokalFrame, [durasiBabak - 32, durasiBabak], [1, 0], CLAMP);
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        bottom: 130,
+        left: 56,
+        right: 56,
+        zIndex: 10,
+        backgroundColor: "rgba(15, 23, 42, 0.88)",
+        borderRadius: 24,
+        padding: "28px 32px",
+        transform: `translateY(${(1 - masuk) * 24}px)`,
+        opacity: masuk * keluar,
+      }}
+    >
+      {/* Nama pembicara (kapital kecil) */}
+      <div
+        style={{
+          fontSize: 22,
+          fontWeight: 700,
+          color: "#94a3b8",
+          marginBottom: 8,
+          textTransform: "uppercase",
+          letterSpacing: 1,
+        }}
+      >
+        {babak.pembicara}
+      </div>
+      {/* Teks dialog dengan satu frasa disorot hijau */}
+      <div style={{ fontSize: 38, lineHeight: 1.4, color: "#ffffff", fontWeight: 600 }}>
+        {renderSubtitleDenganSorot(babak.teks, babak.kataSorot)}
+      </div>
+    </div>
+  );
+};
+
+/* ===== Efek detak dari balik pintu (Prompt 6) ===== */
+// Denyut: satu puncak tiap 36 frame (~1,2 detik), lalu meluruh cepat.
+const hitungDenyut = (frame: number) => Math.exp(-((frame % 36) / 36) * 7);
+
+// Intensitas: 0 sebelum frame 600, naik pelan dari 0.2 ke 1 pada frame 600 - 1200.
+const hitungIntensitasDetak = (frame: number) =>
+  frame < 600 ? 0 : interpolate(frame, [600, 1200], [0.2, 1], CLAMP);
+
+const CincinDetak: React.FC<{
+  frame: number;
+  denyut: number;
+  intensitas: number;
+}> = ({ frame, denyut, intensitas }) => {
+  // Cincin kedua melebar keluar sepanjang satu siklus denyut
+  const fase = (frame % 36) / 36;
+  const melebar = fase * 36;
+
+  return (
+    <g>
+      {/* Cincin utama: tebal & terang saat denyut memuncak */}
+      <rect
+        x="378"
+        y="628"
+        width="324"
+        height="834"
+        rx="16"
+        fill="none"
+        stroke="#22c55e"
+        strokeWidth={4 + denyut * 8}
+        opacity={intensitas * denyut * 0.55}
+      />
+      {/* Gelombang tipis yang menjalar keluar dari pintu */}
+      <rect
+        x={378 - melebar}
+        y={628 - melebar}
+        width={324 + melebar * 2}
+        height={834 + melebar * 2}
+        rx={16 + melebar}
+        fill="none"
+        stroke="#4ade80"
+        strokeWidth="3"
+        opacity={intensitas * (1 - fase) * 0.35}
+      />
+    </g>
+  );
+};
+
+/* ===== Komponen radio tua & lampu hijau (Prompt 7) ===== */
+// nyala: 0 = lampu mati (abu-abu), 1 = menyala hijau penuh.
+// denyut: 0..1, membuat glow lampu berdenyut mengikuti detak.
+// terlihat: 0..1, radio hanya tampak saat pintu terbuka (diisi dari bukaPintu).
+const RadioTua: React.FC<{
+  nyala: number;
+  denyut: number;
+  terlihat?: number;
+}> = ({ nyala, denyut, terlihat = 1 }) => {
+  return (
+    <g opacity={terlihat}>
+      {/* Rak kayu kecil */}
+      <line x1="570" y1="1290" x2="690" y2="1290" stroke="#3a281f" strokeWidth="8" />
+
+      {/* Antena */}
+      <line x1="655" y1="1160" x2="638" y2="1100" stroke="#94a3b8" strokeWidth="3" strokeLinecap="round" />
+      <circle cx="638" cy="1100" r="4" fill="#cbd5e1" />
+
+      {/* Badan radio kayu tua */}
+      <rect x="580" y="1160" width="95" height="130" rx="10" fill="#7c5a3a" />
+      <rect x="580" y="1160" width="95" height="130" rx="10" fill="none" stroke="#5a3f27" strokeWidth="3" />
+      <rect x="586" y="1166" width="83" height="6" rx="3" fill="#8f6c47" />
+
+      {/* Jendela skala frekuensi */}
+      <rect x="592" y="1176" width="40" height="8" rx="4" fill="#d6b98c" />
+      <line x1="606" y1="1177" x2="606" y2="1183" stroke="#7c2d12" strokeWidth="2" />
+
+      {/* Speaker bulat dengan garis kisi */}
+      <circle cx="624" cy="1232" r="28" fill="#3b2a1a" />
+      <circle cx="624" cy="1232" r="21" fill="none" stroke="#5a3f27" strokeWidth="2" />
+      <circle cx="624" cy="1232" r="13" fill="none" stroke="#5a3f27" strokeWidth="2" />
+      <circle cx="624" cy="1232" r="5" fill="#2a1d12" />
+
+      {/* Dua kenop */}
+      <circle cx="598" cy="1276" r="6" fill="#d6b98c" />
+      <circle cx="650" cy="1276" r="6" fill="#d6b98c" />
+      <line x1="598" y1="1276" x2="598" y2="1271" stroke="#3b2a1a" strokeWidth="2" />
+      <line x1="650" y1="1276" x2="654" y2="1273" stroke="#3b2a1a" strokeWidth="2" />
+
+      {/* Glow lampu hijau: berdenyut mengikuti detak */}
+      <circle
+        cx="656"
+        cy="1186"
+        r={60 + denyut * 20}
+        fill="#22c55e"
+        opacity={0.12 * nyala * (0.5 + denyut * 0.5)}
+      />
+      <circle
+        cx="656"
+        cy="1186"
+        r={26 + denyut * 10}
+        fill="#22c55e"
+        opacity={0.22 * nyala * (0.6 + denyut * 0.4)}
+      />
+
+      {/* Lampu indikator: abu-abu saat mati, hijau saat menyala */}
+      <circle cx="656" cy="1186" r="9" fill="#334155" />
+      <circle cx="656" cy="1186" r="9" fill="#22c55e" opacity={nyala * (0.7 + denyut * 0.3)} />
+      <circle cx="653" cy="1183" r="2.5" fill="#bbf7d0" opacity={nyala * 0.8} />
+    </g>
+  );
+};
+
+/* ===== Komponen kamera sinematik (Prompt 8) ===== */
+// Wrapper kamera: zoom menuju pintu (babak 3) + goyangan handheld halus.
+// getarDetak: getaran dari efek detak (Prompt 6), digabung agar semua gerak kamera ada di sini.
+const Kamera: React.FC<{
+  frame: number;
+  getarDetak?: { x: number; y: number; amplitudo: number };
+  children?: React.ReactNode;
+}> = ({ frame, getarDetak = { x: 0, y: 0, amplitudo: 0 }, children }) => {
+  // Zoom 1 -> 1.08 menuju pintu pada frame 1200 - 1800 (diam di babak 1 & 2)
+  const zoom = interpolate(frame, [1200, 1800], [1, 1.08], CLAMP);
+
+  // Amplitudo handheld: 0 di babak 1, naik tipis di babak 2, makin terasa di babak 3 (maks 4 px)
+  const amplitudo = interpolate(frame, [600, 1200, 1800], [0, 1.5, 4], CLAMP);
+
+  // Gabungan tiga sinus berfrekuensi berbeda (bobot total 1, jadi tidak melebihi amplitudo)
+  const goyangX =
+    (Math.sin(frame * 0.11) * 0.6 +
+      Math.sin(frame * 0.23 + 1.3) * 0.3 +
+      Math.sin(frame * 0.047 + 2.1) * 0.1) *
+    amplitudo;
+  const goyangY =
+    (Math.sin(frame * 0.13 + 0.7) * 0.6 +
+      Math.sin(frame * 0.19 + 2.6) * 0.3 +
+      Math.sin(frame * 0.053 + 0.4) * 0.1) *
+    amplitudo;
+
+  // Skala sedikit dibesarkan mengikuti total getaran agar tepi layar tidak terbuka
+  const amplitudoTotal = amplitudo + getarDetak.amplitudo;
+  const skala = zoom * (1 + 0.002 * amplitudoTotal);
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        transform: `translate(${goyangX + getarDetak.x}px, ${goyangY + getarDetak.y}px) scale(${skala})`,
+        transformOrigin: "50% 45%",
+      }}
+    >
+      {children}
+    </div>
+  );
+};
+
+/* ===== Komponen atmosfer: debu, vignette, grain & flicker (Prompt 9) ===== */
+// Semua posisi dihitung dari index dan nomor frame (tanpa Math.random), jadi hasil render selalu sama.
+const Atmosfer: React.FC<{ frame: number }> = ({ frame }) => {
+  // Vignette makin pekat sepanjang video (opasitas 0.35 -> 0.75)
+  const vignette = interpolate(frame, [0, 1800], [0.35, 0.75], CLAMP);
+
+  // 16 partikel debu melayang naik pelan dengan goyangan samping & kerlip tipis
+  const debu = Array.from({ length: 16 }, (_, i) => {
+    const xDasar = i * 137 + Math.sin(frame * 0.02 + i) * 30;
+    const x = ((xDasar % 1080) + 1080) % 1080;
+    const y = 1920 - ((i * 251 + frame * (0.5 + (i % 3) * 0.35)) % 1920);
+    const opasitas = 0.18 + 0.1 * Math.sin(frame * 0.05 + i * 1.7);
+    return { x, y, r: 2 + (i % 3), opasitas };
+  });
+
+  // Grain: pola noise berganti tiap 2 frame (seed ditentukan oleh frame, bukan acak)
+  const seedGrain = Math.floor(frame / 2) % 12;
+
+  // Flicker sangat tipis: gelap-terang halus dari dua sinus berbeda frekuensi
+  const flicker = 0.03 * Math.abs(Math.sin(frame * 1.3) * Math.sin(frame * 0.17));
+
+  return (
+    <AbsoluteFill style={{ pointerEvents: "none" }}>
+      <svg
+        width="1080"
+        height="1920"
+        viewBox="0 0 1080 1920"
+        style={{ position: "absolute", inset: 0 }}
+      >
+        <defs>
+          <filter id="grainAtmosfer" x="0" y="0" width="100%" height="100%">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.9"
+              numOctaves="2"
+              seed={seedGrain}
+              stitchTiles="stitch"
+            />
+            <feColorMatrix type="saturate" values="0" />
+          </filter>
+        </defs>
+
+        {/* Debu melayang */}
+        {debu.map((d, i) => (
+          <circle key={i} cx={d.x} cy={d.y} r={d.r} fill="#e2e8f0" opacity={d.opasitas} />
+        ))}
+
+        {/* Grain film sangat tipis */}
+        <rect width="1080" height="1920" filter="url(#grainAtmosfer)" opacity="0.06" />
+      </svg>
+
+      {/* Vignette radial */}
+      <AbsoluteFill
+        style={{
+          background: `radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 40%, rgba(0,0,0,${vignette}) 100%)`,
+        }}
+      />
+
+      {/* Flicker */}
+      <AbsoluteFill style={{ backgroundColor: "#000", opacity: flicker }} />
+    </AbsoluteFill>
+  );
+};
+
+/* ===== Komponen HUD & transisi babak (Prompt 10) ===== */
+// Berisi: fade-from-black 18 frame di awal tiap babak, pil judul babak (kiri atas),
+// pil waktu "00:SS / 01:00" (kanan atas), dan progress bar hijau di bawah.
+// Batas babak: 0-600, 600-1200, 1200-1800 (diambil dari awalFrame tiap babak).
+const HUD: React.FC<{ frame: number; babak: BabakData }> = ({ frame, babak }) => {
+  const { fps } = useVideoConfig();
+
+  // Fade-from-black 18 frame di awal babak (frame 0, 600, 1200)
+  const lokalFrame = frame - babak.awalFrame;
+  const fadeBabak = interpolate(lokalFrame, [0, 18], [1, 0], CLAMP);
+
+  // Waktu berjalan "00:SS / 01:00"
+  const detik = Math.min(60, Math.floor(frame / fps));
+  const menit = String(Math.floor(detik / 60)).padStart(2, "0");
+  const sisaDetik = String(detik % 60).padStart(2, "0");
+
+  // Progress bar sepanjang 1800 frame
+  const progres = interpolate(frame, [0, 1800], [0, 100], CLAMP);
+
+  return (
+    <>
+      {/* Fade dari hitam (di bawah pil, progress bar, dan subtitle) */}
+      <AbsoluteFill
+        style={{ backgroundColor: "#000", opacity: fadeBabak, pointerEvents: "none" }}
+      />
+
+      {/* Pil judul babak & pil waktu */}
+      <div
+        style={{
+          position: "absolute",
+          top: 48,
+          left: 48,
+          right: 48,
+          zIndex: 10,
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          color: "#f8fafc",
+        }}
+      >
+        <div
+          style={{
+            backgroundColor: "rgba(15, 23, 42, 0.75)",
+            padding: "10px 20px",
+            borderRadius: 999,
+            fontSize: 24,
+            fontWeight: 700,
+            letterSpacing: 0.5,
+          }}
+        >
+          {babak.judulBabak}
+        </div>
+        <div
+          style={{
+            backgroundColor: "rgba(15, 23, 42, 0.75)",
+            padding: "10px 18px",
+            borderRadius: 999,
+            fontSize: 24,
+            fontWeight: 600,
+          }}
+        >
+          {menit}:{sisaDetik} / 01:00
+        </div>
+      </div>
+
+      {/* Progress bar hijau di bawah */}
+      <div
+        style={{
+          position: "absolute",
+          bottom: 64,
+          left: 56,
+          right: 56,
+          height: 8,
+          borderRadius: 4,
+          backgroundColor: "rgba(148,163,184,0.3)",
+          zIndex: 10,
+        }}
+      >
+        <div
+          style={{
+            width: `${progres}%`,
+            height: "100%",
+            borderRadius: 4,
+            backgroundColor: "#22c55e",
+          }}
+        />
+      </div>
+    </>
+  );
+};
+
+export const Kamar07Video: React.FC = () => {
+  const frame = useCurrentFrame();
+
+  const babakAktif =
+    DIALOG_TIMELINE.find(
+      (item) => frame >= item.awalFrame && frame < item.akhirFrame
+    ) ?? DIALOG_TIMELINE[DIALOG_TIMELINE.length - 1];
+
+  const lokalFrame = frame - babakAktif.awalFrame;
+
+  // Status bicara (kedip, mulut, dan napas dihitung di komponen karakter)
+  const sedangBicara = lokalFrame < 480;
+
+  // Detak: satu denyut tiap 36 frame (~1,2 detik), makin kuat dari frame 600 ke 1200
+  const denyut = hitungDenyut(frame);
+  const intensitasDetak = hitungIntensitasDetak(frame);
+
+  // Getaran kamera sangat kecil (maks 3 px) mengikuti denyut
+  const amplitudoGetar = 3 * denyut * intensitasDetak;
+  const getarX = Math.sin(frame * 2.3) * amplitudoGetar;
+  const getarY = Math.cos(frame * 1.9) * amplitudoGetar;
+
+  // Pintu terbuka sedikit di babak 3
+  const bukaPintu = interpolate(frame, [1230, 1320], [0, 1], {
+    ...CLAMP,
+    easing: Easing.inOut(Easing.cubic),
+  });
+
+  // Lampu hijau menyala
+  const nyalaLampuHijau = interpolate(frame, [1330, 1420], [0, 1], CLAMP);
+
+  return (
+    <AbsoluteFill
+      style={{
+        backgroundColor: "#141824",
+        fontFamily: "system-ui, -apple-system, sans-serif",
+        overflow: "hidden",
+      }}
+    >
+      {/* Suara detak (taruh detak.mp3 di folder public/):
+      {frame >= 600 && <Audio src={staticFile("detak.mp3")} />} */}
+
+      {/* Area animasi utama (dibungkus kamera) */}
+      <Kamera
+        frame={frame}
+        getarDetak={{ x: getarX, y: getarY, amplitudo: amplitudoGetar }}
+      >
+        <svg width="1080" height="1920" viewBox="0 0 1080 1920">
+          {/* Latar lorong */}
+          <Lorong frame={frame} />
+
+          {/* Pintu Kamar 07 (isi ruangan = radio tua) */}
+          <PintuKamar07 bukaPintu={bukaPintu}>
+            {/* Radio tua (terlihat saat pintu terbuka) */}
+            <RadioTua nyala={nyalaLampuHijau} denyut={denyut} terlihat={bukaPintu} />
+          </PintuKamar07>
+
+          {/* Cincin detak dari balik pintu */}
+          <CincinDetak frame={frame} denyut={denyut} intensitas={intensitasDetak} />
+
+          {/* Reno (kiri layar) */}
+          <Reno
+            bicara={babakAktif.pembicara === "Reno" && sedangBicara}
+            frame={frame}
+          />
+
+          {/* Pak Danu (kanan layar) */}
+          <PakDanu
+            bicara={babakAktif.pembicara === "Pak Danu" && sedangBicara}
+            frame={frame}
+          />
+        </svg>
+      </Kamera>
+
+      {/* Atmosfer: debu, vignette, grain & flicker */}
+      <Atmosfer frame={frame} />
+
+      {/* HUD: fade babak, pil judul & waktu, progress bar */}
+      <HUD frame={frame} babak={babakAktif} />
+
+      {/* Subtitle */}
+      <Subtitle babak={babakAktif} lokalFrame={lokalFrame} />
+    </AbsoluteFill>
+  );
+};
